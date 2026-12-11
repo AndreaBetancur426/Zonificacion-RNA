@@ -1,0 +1,22 @@
+# --- Datos (se regeneran corriendo el pipeline; no van al repo) ---
+data/*
+# Excepto los insumos tabulares editables que definen la metodología:
+!data/raw/
+data/raw/*
+!data/raw/regimen_estacional_zonas.csv
+!data/raw/Koppen.txt
+
+# --- Descargas IDEAM (pesadas, datos de terceros) ---
+ideam_dhime/
+
+# --- Documentos de clase (material de terceros) ---
+*.pdf
+
+# --- Python ---
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# --- Sistema ---
+Thumbs.db
+.DS_Store

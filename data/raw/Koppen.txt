@@ -1,0 +1,45 @@
+Grupo	Subgrupo	tipo	Descripción	Criterio
+A			Tropical	No (B) & Tfrio >= 18
+A	f		Selva tropical	Pseco >= 60
+A	m		Monzón	No (Af) & Pseco >= 100 - PMA/25
+A	w		Sabana	No (Af) & Pseco < 100 - PMA/25
+B			Árido	PMA < 10 x Pumbral
+B	W		Desierto	PMA < 5 x Pumbral
+B	S		Estepa	PMA >= 5 x Pumbral
+B		h	Cálido	TMA >= 18
+B		k	Frío	TMA < 18
+C			Templado	No (B) & Tcalido > 10 & 0 < Tfrio < 18
+C	s		Verano seco	Pseco_S < 40 & Pseco_S < Pluv_LL/3
+C	w		Invierno seco	Pseco_LL < Pluv_LL/10
+C	f		Sin estación seca	No (Cs)n(Cw)
+C		a	Verano caluroso	Tcalido >= 22
+C		b	Verano cálido	No (a) & Tmes10 >= 4
+C		c	Verano frío	No (a,b) & 1 <= Tmes10 < 4
+D			Frío	No (B) & Tcalido > 10 & Tfrio <= 0
+D	s		Verano seco	Pseco_S < 40 & Pseco_S < Pluv_LL/3
+D	w		Invierno seco	Pseco_LL < Pluv_LL/10
+D	f		Sin estación seca	No (Ds)n(Dw)
+D		a	Verano caluroso	Tcalido >= 22
+D		b	Verano cálido	No (a) & Tmes10 >= 4
+D		c	Verano frío	No (a,b,cd)
+D		d	Invierno muy frío	No (a,b) & Tfrio < -38
+E			Polar	No (B) & Tcalido <= 10
+E	T		Tundra	Tcalido > 0
+E	F		helada	Tcalido <= 0
+
+Definiciones:
+TMA = temperatura media anual del aire [°C]
+Tfrio = temperatura del aire del mes más frío [°C]
+Tcalido = temperatura del aire del mes más cálido [°C]
+Tmes10 = número de meses con temperatura del aire superior a 10°C [en unidades]
+PMA = precipitación media anual [mm/año]
+Pseco = precipitación en el mes más seco [mm/mes]
+Pseco_S = precipitación en el mes más seco de la época de sequía [mm/mes]
+Pseco_LL = precipitación en el mes más seco de la temporada de lluvias [mm/mes]
+Pluv_S = precipitación en el mes más lluvioso de la época de sequía [mm/mes]
+Pluv_LL = precipitación en el mes más lluvioso de la temporada de lluvias [mm/mes]
+
+Pumbral = 2 x TMA, Si el 70% de la precipitación media anual ocurre en época de lluvias
+Pumbral = 2 x TMA + 28, Si el 70% de la precipitación media anual ocurre en época de sequía
+Pumbral = 2 x TMA + 14, Si no se cumple ninguna de las condiciones anteriores
+
