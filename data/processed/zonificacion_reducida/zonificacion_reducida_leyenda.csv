@@ -1,0 +1,11 @@
+superzona,n_combinaciones,celdas,area_pct,dominante,composicion
+11,1,17290,45.37,Af | VN,Af | VN
+10,2,8187,21.48,Am | VN,"Am | VN, Am | ACD"
+9,2,2651,6.95,Aw | VN,"Aw | VN, Aw | ACD"
+12,1,2168,5.69,Af | ACD,Af | ACD
+6,3,1999,5.25,Cfb | GI,"Cfb | GI, Af | GI, Am | GI"
+8,4,1834,4.81,Af | ZC,"Af | ZC, Am | ZC, Am | MEVN, Af | MEVN"
+1,13,1377,3.62,Csb | CSP,"Csb | CSP, ET | CSP, Cfb | CSP, Cwb | CSP, ET | CSA, BSk | CSP, Csc | CSP, BSk | CSA, Cwc | CSP, BWk | CSP, Cfc | CSP, BWk | GI, BWk | CSA"
+7,3,1366,3.58,Csb | GI,"Csb | GI, Aw | GI, Cwb | GI"
+4,5,644,1.69,BSh | VN,"BSh | VN, Aw | MEVN, BSh | MEVN, BWh | MEVN, BWh | VN"
+5,4,596,1.56,Aw | ZC,"Aw | ZC, BSk | GI, BSh | ZC, BSh | GI"

@@ -5,6 +5,11 @@ data/*
 data/raw/*
 !data/raw/regimen_estacional_zonas.csv
 !data/raw/Koppen.txt
+# Y los resultados finales (red neuronal y zonificación reducida):
+!data/processed/
+data/processed/*
+!data/processed/red_neuronal/
+!data/processed/zonificacion_reducida/
 
 # --- Descargas IDEAM (pesadas, datos de terceros) ---
 ideam_dhime/
