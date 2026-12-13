@@ -211,6 +211,10 @@ REDUCCION_AREA_MIN = 0.5
 REDUCCION_DIR = DATA_PROCESSED / "zonificacion_reducida"
 REDUCCION_DENDRO_PNG = OUTPUTS / "zonificacion_dendrograma.png"
 REDUCCION_MAPA_PNG = OUTPUTS / "zonificacion_reducida.png"
+# Silueta media de Rousseeuw (1987) como diagnóstico para elegir k: se evalúan
+# los cortes k=2..este máximo del árbol de Ward y se guarda la curva silueta-k.
+REDUCCION_K_MAX_SILUETA = 20
+REDUCCION_SILUETA_PNG = OUTPUTS / "zonificacion_silueta.png"
 
 # --- Red neuronal MLP (paso 24) ---------------------------------------------
 # Clasificador supervisado de las superzonas bioclimáticas (paso 23) a partir

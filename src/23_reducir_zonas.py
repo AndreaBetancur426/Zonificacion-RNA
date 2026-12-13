@@ -14,10 +14,13 @@ Método:
   4. El dendrograma guía la elección del número de superzonas k.
 
 Flujo en dos pasadas (parámetro config.REDUCCION_K):
-  - REDUCCION_K = None  -> solo calcula perfiles y guarda el DENDROGRAMA; para.
-                           Míralo y define k.
+  - REDUCCION_K = None  -> guarda el DENDROGRAMA y la curva de SILUETA media
+                           (Rousseeuw, 1987) para k=2..K_MAX; para.
+                           Míralos y define k.
   - REDUCCION_K = <int> -> corta el árbol en k superzonas, repinta el raster y
                            guarda la leyenda (composición + combinación dominante).
+                           También guarda la curva de silueta marcando el k
+                           elegido frente al óptimo de silueta.
 
 Entradas: zonificacion_mod.tif, combinaciones_mod.csv, precip/temp/HR mensuales,
 DEM SRTM.
@@ -37,6 +40,7 @@ import pandas as pd
 import rioxarray
 import xarray as xr
 from scipy.cluster.hierarchy import linkage, dendrogram, fcluster
+from sklearn.metrics import silhouette_score
 
 
 def cargar_serie(carpeta, patron):
@@ -99,6 +103,48 @@ def guardar_dendrograma(Z, etiquetas):
     fig.tight_layout()
     fig.savefig(config.REDUCCION_DENDRO_PNG, dpi=140, bbox_inches="tight")
     plt.close(fig)
+
+
+def guardar_silueta(Z, Xz, k_elegido=None):
+    """Curva de silueta media (Rousseeuw, 1987) para cortes k=2..K_MAX del
+    árbol de Ward; marca el k óptimo (máxima silueta) y, si se da, el elegido.
+
+    Para cada combinación i: s(i) = (b - a) / max(a, b), con a = distancia
+    media a su propio grupo y b = mínima distancia media a los demás grupos.
+    La silueta media de un corte resume compacidad y separación: cuanto mayor,
+    mejor definido queda el corte. Como Ward opera en espacio euclidiano, la
+    silueta se calcula con distancia euclidiana sobre los perfiles z-score.
+    OJO: la silueta tiende a favorecer pocos grupos; es una guía a combinar
+    con el dendrograma y el umbral de área, no un criterio único.
+
+    Devuelve (k_optimo, ks, siluetas).
+    """
+    k_max = min(config.REDUCCION_K_MAX_SILUETA, len(Xz) - 1)
+    ks = list(range(2, k_max + 1))
+    sil = [silhouette_score(Xz, fcluster(Z, t=k, criterion="maxclust"))
+           for k in ks]
+    k_opt = ks[int(np.argmax(sil))]
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.plot(ks, sil, marker="o", ms=4, lw=1.2, color="navy")
+    ax.axvline(k_opt, color="green", ls="--", lw=1,
+               label=f"óptimo silueta: k={k_opt} ({max(sil):.3f})")
+    if k_elegido is not None:
+        s_el = (f"{sil[ks.index(k_elegido)]:.3f}" if k_elegido in ks
+                else "fuera de rango")
+        ax.axvline(k_elegido, color="red", ls="--", lw=1,
+                   label=f"elegido: k={k_elegido} ({s_el})")
+    ax.set_xlabel("número de superzonas k (corte maxclust del árbol de Ward)")
+    ax.set_ylabel("silueta media")
+    ax.set_title("Silueta media por corte k (Rousseeuw, 1987)\n"
+                 "mayor = grupos más compactos y mejor separados")
+    ax.set_xticks(ks)
+    ax.legend(fontsize=8)
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(config.REDUCCION_SILUETA_PNG, dpi=140, bbox_inches="tight")
+    plt.close(fig)
+    return k_opt, ks, sil
 
 
 def destino_al_subir(Z, etiquetas_super, n_hojas, pequenas):
@@ -290,14 +336,21 @@ def main():
 
     if config.REDUCCION_K is None:
         guardar_dendrograma(Z, etiquetas)
+        k_opt, ks, sil = guardar_silueta(Z, Xz)
         print("-" * 55)
         print(f"Combinaciones analizadas: {len(codigos)}  (36 variables z-score)")
         print(f"Dendrograma: {config.REDUCCION_DENDRO_PNG.name}")
+        print(f"Silueta:     {config.REDUCCION_SILUETA_PNG.name}  "
+              f"(óptimo k={k_opt}, silueta={max(sil):.3f})")
+        print("k:silueta -> " + ", ".join(f"{k}:{s:.2f}"
+                                          for k, s in zip(ks, sil)))
         print("Define config.REDUCCION_K (nº de superzonas) y vuelve a correr.")
         return
 
     k = int(config.REDUCCION_K)
     etiquetas_super = fcluster(Z, t=k, criterion="maxclust")
+    s_k = silhouette_score(Xz, etiquetas_super)
+    guardar_silueta(Z, Xz, k_elegido=k)
     etiquetas_super = absorber_pequenas(zonif, codigos, etiquetas_super, tabla, Z)
     n_final = len(set(int(s) for s in etiquetas_super))
     print(f"Superzonas tras absorción: {n_final} (de k={k})")
@@ -307,6 +360,8 @@ def main():
     print("-" * 55)
     print(f"Superzonas finales: {n_final} (corte k={k}, tras absorción <"
           f"{config.REDUCCION_AREA_MIN}%)")
+    print(f"Silueta media del corte k={k}: {s_k:.3f}  "
+          f"(curva: {config.REDUCCION_SILUETA_PNG.name})")
     for r in ley.itertuples():
         print(f"  {r.superzona:2d}  {r.area_pct:5.1f}%  dom={r.dominante:14s}"
               f"  ({r.n_combinaciones} comb.)")

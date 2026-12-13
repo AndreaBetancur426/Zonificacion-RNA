@@ -25,3 +25,7 @@ __pycache__/
 # --- Sistema ---
 Thumbs.db
 .DS_Store
+
+# --- Temporales de Office ---
+~$*
+*.tmp

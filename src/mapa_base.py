@@ -5,8 +5,9 @@ Dibuja un raster categórico sobre un mapa estilo atlas de Colombia:
   - grilla de coordenadas con etiquetas en grados (N / O),
   - flecha de norte,
   - límites departamentales con sus nombres,
-  - inset del archipiélago de San Andrés y Providencia, con recuadro-X que marca
-    su ubicación real en el mapa principal.
+  - insets de San Andrés y Providencia (uno por isla, con fondo de océano,
+    silueta real y raster recortado al contorno), más el recuadro-X que marca
+    la ubicación real del archipiélago en el mapa principal.
 
 No cambia los colores del raster: recibe el colormap y las clases ya definidas
 por cada script (Köppen, Givoni, zonificación).
@@ -95,7 +96,12 @@ def _dibujar_raster(ax, codigo, plantilla, cmap, norm, clip_path=None):
     from matplotlib.patches import PathPatch
     x = plantilla.x.values
     y = plantilla.y.values
-    extent = [x.min(), x.max(), y.min(), y.max()]
+    # Las coordenadas del raster son CENTROS de celda: el extent georreferenciado
+    # va de borde a borde (centros ± media celda). Sin esto, todo el raster
+    # queda desplazado media celda respecto a los vectores (costas, límites).
+    dx = abs(x[1] - x[0]) / 2
+    dy = abs(y[1] - y[0]) / 2
+    extent = [x.min() - dx, x.max() + dx, y.min() - dy, y.max() + dy]
     img = np.where(codigo > 0, codigo, np.nan).astype(float)
     im = ax.imshow(img, cmap=cmap, norm=norm, extent=extent, origin="upper",
                    interpolation="nearest")
@@ -140,9 +146,93 @@ def _etiquetas_departamentos(ax, dep, extent):
                 color="black")
 
 
-def _inset_san_andres(fig, ax, codigo, plantilla, cmap, norm, clip_path=None):
-    """Recuadro ampliado de San Andrés arriba-izquierda + recuadro-X ubicador."""
+# Bboxes ajustados por isla [min_lon, min_lat, max_lon, max_lat]: cada inset
+# encuadra solo su isla, así ambas se ven grandes (un solo inset del
+# archipiélago completo las dejaba diminutas por el mar que hay entre ellas).
+_ISLA_SAN_ANDRES = [-81.79, 12.48, -81.61, 12.70]
+_ISLA_PROVIDENCIA = [-81.44, 13.29, -81.30, 13.47]
+
+# Posición de cada inset como fracción de los ejes: (x0, y0, ancho, alto).
+# Van lado a lado en la esquina superior izquierda, debajo del recuadro-X.
+_POS_SAN_ANDRES = (0.005, 0.770, 0.130, 0.130)
+_POS_PROVIDENCIA = (0.150, 0.770, 0.130, 0.130)
+
+
+def _dibujar_inset_isla(ax, codigo, plantilla, cmap, norm, clip_path, pais,
+                        bbox, titulo, pos):
+    """Un inset de UNA isla: océano + silueta con la clase dominante + raster
+    recortado + contorno.
+
+    bbox: [min_lon, min_lat, max_lon, max_lat] ajustado a la isla.
+    pos : (x0, y0, ancho, alto) en fracción de los ejes del mapa principal.
+    """
     from matplotlib.patches import PathPatch
+    axins = inset_axes(ax, width="100%", height="100%",
+                       bbox_to_anchor=pos, bbox_transform=ax.transAxes,
+                       loc="upper left", borderpad=0)
+    axins.set_facecolor("#dcebf5")   # océano
+
+    x = plantilla.x.values
+    y = plantilla.y.values
+    mx = (x >= bbox[0]) & (x <= bbox[2])
+    my = (y >= bbox[1]) & (y <= bbox[3])
+    sub = codigo[np.ix_(my, mx)]
+    img = np.where(sub > 0, sub, np.nan).astype(float)
+    # extent georreferenciado (bordes de celda = centros ± media celda), para
+    # que las celdas queden alineadas con la silueta real de la isla
+    dx = abs(x[1] - x[0]) / 2
+    dy = abs(y[1] - y[0]) / 2
+    extent_i = [x[mx].min() - dx, x[mx].max() + dx,
+                y[my].min() - dy, y[my].max() + dy]
+
+    # Silueta real de la isla bajo el raster, rellena con la clase DOMINANTE
+    # de sus celdas (no gris): las puntas de la isla cuya celda no tiene dato
+    # (el recorte por polígono conserva celdas por su centro, y el centro de
+    # esa celda cae en el mar) quedan del mismo color, sin huecos vacíos.
+    islas = pais.cx[bbox[0]:bbox[2], bbox[1]:bbox[3]]
+    clases, cuenta = np.unique(sub[sub > 0], return_counts=True)
+    if len(clases):
+        color_isla = cmap(norm(float(clases[np.argmax(cuenta)])))
+    else:
+        color_isla = "#f5f5f5"   # isla sin ninguna celda con dato: gris claro
+    islas.plot(ax=axins, color=color_isla, edgecolor="none", zorder=2)
+
+    # raster recortado al polígono (como los "dientes" del mapa principal):
+    # el color rellena la forma real de la isla, no celdas cuadradas
+    im_i = axins.imshow(img, cmap=cmap, norm=norm, extent=extent_i,
+                        origin="upper", interpolation="nearest", zorder=3)
+    if clip_path is not None:
+        im_i.set_clip_path(PathPatch(clip_path, transform=axins.transData))
+
+    # contorno de la isla por encima
+    islas.boundary.plot(ax=axins, color="black", linewidth=0.8, zorder=4)
+
+    axins.set_xlim(bbox[0], bbox[2])
+    axins.set_ylim(bbox[1], bbox[3])
+    axins.set_title(titulo, fontsize=7)
+    axins.set_xticks([]); axins.set_yticks([])
+    # geopandas registra el CRS como unidad de los ejes y matplotlib rotula
+    # "Geodetic longitude/latitude [degree]": se limpian explícitamente
+    axins.set_xlabel(""); axins.set_ylabel("")
+    for s in axins.spines.values():
+        s.set_linewidth(1.6)
+
+
+def _inset_san_andres(fig, ax, codigo, plantilla, cmap, norm, clip_path=None):
+    """Un inset por isla (San Andrés y Providencia) + recuadro-X ubicador.
+
+    Como entre las islas hay ~1° de mar abierto, un solo inset del archipiélago
+    las dejaba diminutas; con un encuadre ajustado por isla ambas se ven
+    grandes. Cada inset lleva:
+      - fondo de océano y la silueta real de la isla rellena con su clase
+        dominante (así las puntas sin celda de dato no quedan huecas),
+      - el raster RECORTADO al polígono de la isla (la misma técnica del
+        recorte de "dientes" del mapa principal): el color rellena la forma
+        real de la isla en vez de dibujar celdas cuadradas exageradas,
+      - título con el nombre de la isla.
+    El recuadro-X del mapa principal sigue marcando la ubicación real del
+    archipiélago completo.
+    """
     bx = config.ISLAS_BBOX  # [min_lon, min_lat, max_lon, max_lat]
 
     # recuadro-X que marca la ubicación real en el mapa principal
@@ -151,24 +241,12 @@ def _inset_san_andres(fig, ax, codigo, plantilla, cmap, norm, clip_path=None):
     ax.plot([bx[0], bx[2]], [bx[1], bx[3]], color="black", lw=1.2)
     ax.plot([bx[0], bx[2]], [bx[3], bx[1]], color="black", lw=1.2)
 
-    # inset con el raster recortado al bbox de islas
-    axins = inset_axes(ax, width="22%", height="22%", loc="upper left",
-                       borderpad=0.6)
-    x = plantilla.x.values
-    y = plantilla.y.values
-    mx = (x >= bx[0]) & (x <= bx[2])
-    my = (y >= bx[1]) & (y <= bx[3])
-    sub = codigo[np.ix_(my, mx)]
-    img = np.where(sub > 0, sub, np.nan).astype(float)
-    extent_i = [x[mx].min(), x[mx].max(), y[my].min(), y[my].max()]
-    im_i = axins.imshow(img, cmap=cmap, norm=norm, extent=extent_i,
-                        origin="upper", interpolation="nearest")
-    if clip_path is not None:
-        im_i.set_clip_path(PathPatch(clip_path, transform=axins.transData))
-    axins.set_title("San Andrés y\nProvidencia", fontsize=6)
-    axins.set_xticks([]); axins.set_yticks([])
-    for s in axins.spines.values():
-        s.set_linewidth(1.6)
+    # un inset por isla, lado a lado bajo el recuadro-X
+    pais = gpd.read_file(config.LIMITE_COLOMBIA).to_crs(config.CRS_SALIDA)
+    _dibujar_inset_isla(ax, codigo, plantilla, cmap, norm, clip_path, pais,
+                        _ISLA_SAN_ANDRES, "San Andrés", _POS_SAN_ANDRES)
+    _dibujar_inset_isla(ax, codigo, plantilla, cmap, norm, clip_path, pais,
+                        _ISLA_PROVIDENCIA, "Providencia", _POS_PROVIDENCIA)
 
 
 def dibujar_mapa(codigo, plantilla, cmap, norm, titulo, leyenda_items,
@@ -192,6 +270,7 @@ def dibujar_mapa(codigo, plantilla, cmap, norm, titulo, leyenda_items,
     clip_path = _clip_path_pais() if con_recorte else None
 
     fig, ax = plt.subplots(figsize=(10, 11))
+    ax.set_facecolor("#eef4fa")   # océano (también dentro del recuadro-X)
     extent = _dibujar_raster(ax, codigo, plantilla, cmap, norm, clip_path)
 
     # contornos: municipios (fino) + departamentos (medio) + país (grueso)
