@@ -22,6 +22,7 @@ Diseño:
 Salidas (data/processed/red_neuronal/):
   - modelo_mlp.pt, scaler.pkl, clases.csv (mapeo índice<->superzona)
   - metricas.csv (accuracy, F1 macro, reporte por clase), confusion.csv/.png
+  - perdida.png (curva de pérdida train/val: diagnóstico de sobreajuste)
   - prediccion.tif (raster con la clase predicha en todo el país)
   - outputs/red_mapa_real.png y red_mapa_predicho.png (misma paleta)
 
@@ -46,16 +47,17 @@ from sklearn.metrics import (accuracy_score, f1_score, confusion_matrix,
                              classification_report)
 
 # --- Hiperparámetros --------------------------------------------------------
-SEED = 42
+SEED = 2370          
+SEED_SPLIT = 42
 BLOQUE_GRADOS = 1.0     # tamaño del bloque espacial para el split
 TEST_FRAC = 0.20
 VAL_FRAC = 0.10
 EPOCAS = 100
-BATCH = 183
+BATCH = 50            
 LR = 1e-3
 PACIENCIA = 10
 DROPOUT = 0.1
-OCULTAS = (128, 64)
+OCULTAS = (148,74,37)   
 
 torch.manual_seed(SEED)
 np.random.seed(SEED)
@@ -98,7 +100,7 @@ def split_espacial(df):
     by = np.floor((df["lat"] - df["lat"].min()) / BLOQUE_GRADOS).astype(int)
     bloques = pd.Series(bx * 1000 + by)
     ids = bloques.unique()
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(SEED_SPLIT)
     rng.shuffle(ids)
     n_test = int(round(len(ids) * TEST_FRAC))
     n_val = int(round(len(ids) * VAL_FRAC))
@@ -116,22 +118,34 @@ def tensores(X, y):
 
 
 def entrenar(modelo, Xt, yt, Xv, yv, pesos):
+    """Entrena con early stopping y devuelve (modelo, historial).
+
+    historial = {"train": [...], "val": [...]} con la pérdida por época, para
+    diagnosticar sobreajuste: val que baja y luego SUBE = el modelo empezaba a
+    sobreentrenarse y el early stopping lo rescató en el mínimo; val que solo
+    se aplana = no hubo sobreajuste.
+    """
     criterio = nn.CrossEntropyLoss(weight=pesos)
     opt = torch.optim.Adam(modelo.parameters(), lr=LR)
     mejor_val, mejor_estado, sin_mejora = np.inf, None, 0
+    hist = {"train": [], "val": []}
     n = len(Xt)
     for epoca in range(1, EPOCAS + 1):
         modelo.train()
         perm = torch.randperm(n)
+        perdidas = []
         for i in range(0, n, BATCH):
             idx = perm[i:i + BATCH]
             opt.zero_grad()
             perdida = criterio(modelo(Xt[idx]), yt[idx])
             perdida.backward()
             opt.step()
+            perdidas.append(perdida.item())
+        hist["train"].append(float(np.mean(perdidas)))
         modelo.eval()
         with torch.no_grad():
             val = criterio(modelo(Xv), yv).item()
+        hist["val"].append(val)
         if val < mejor_val - 1e-4:
             mejor_val, sin_mejora = val, 0
             mejor_estado = {k: v.clone() for k, v in modelo.state_dict().items()}
@@ -142,7 +156,24 @@ def entrenar(modelo, Xt, yt, Xv, yv, pesos):
                 break
     if mejor_estado:
         modelo.load_state_dict(mejor_estado)
-    return modelo
+    return modelo, hist
+
+
+def guardar_curva_perdida(hist, ruta_png):
+    """Curva de pérdida train vs val por época (diagnóstico de sobreajuste)."""
+    fig, ax = plt.subplots(figsize=(7, 5))
+    ep = range(1, len(hist["train"]) + 1)
+    ax.plot(ep, hist["train"], label="train", lw=1.5)
+    ax.plot(ep, hist["val"], label="validación", lw=1.5)
+    ax.axvline(np.argmin(hist["val"]) + 1, color="green", ls="--", lw=1,
+               label=f"mejor val (época {np.argmin(hist['val']) + 1})")
+    ax.set_xlabel("época"); ax.set_ylabel("pérdida (cross-entropy)")
+    ax.set_title("Curva de aprendizaje — diagnóstico de sobreajuste\n"
+                 "(val que sube tras el mínimo = sobreentrenamiento)")
+    ax.legend(); ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(ruta_png, dpi=140, bbox_inches="tight")
+    plt.close(fig)
 
 
 def mapa_de_clase(codigo, plantilla, supers, titulo, ruta_png, dom):
@@ -193,18 +224,23 @@ def main():
     modelo = MLP(X.shape[1], len(supers))
     Xt, yt = tensores(Xs[es_train], y[es_train])
     Xv, yv = tensores(Xs[es_val], y[es_val])
-    modelo = entrenar(modelo, Xt, yt, Xv, yv, pesos)
+    modelo, hist = entrenar(modelo, Xt, yt, Xv, yv, pesos)
+    guardar_curva_perdida(hist, config.RED_DIR / "perdida.png")
 
-    # evaluación en test
+    # evaluación en train y test: la brecha train-test mide el sobreajuste
     modelo.eval()
     with torch.no_grad():
+        pred_train = modelo(Xt).argmax(1).numpy()
         pred_test = modelo(tensores(Xs[es_test], y[es_test])[0]).argmax(1).numpy()
     y_test = y[es_test]
     nombres = [f"{s} {dom.get(s, '')}" for s in supers]
+    acc_train = accuracy_score(yt.numpy(), pred_train)
     acc = accuracy_score(y_test, pred_test)
     f1 = f1_score(y_test, pred_test, average="macro")
     print("-" * 55)
-    print(f"TEST  accuracy={acc:.4f}  F1 macro={f1:.4f}")
+    print(f"TRAIN accuracy={acc_train:.4f}")
+    print(f"TEST  accuracy={acc:.4f}  F1 macro={f1:.4f}  "
+          f"brecha train-test={acc_train - acc:+.4f}")
     reporte = classification_report(y_test, pred_test, target_names=nombres,
                                     output_dict=True, zero_division=0)
     rep_df = pd.DataFrame(reporte).T
@@ -287,7 +323,7 @@ def main():
     print("-" * 55)
     print("Archivos en data/processed/red_neuronal/:")
     print("  modelo_mlp.pt, scaler.pkl, clases.csv, metricas.csv,")
-    print("  confusion.csv/.png, prediccion.tif")
+    print("  confusion.csv/.png, perdida.png (curva train/val), prediccion.tif")
     print(f"  {pred_csv.name} (+ _excel.csv): {len(df_pred)} filas")
     print(f"Mapas: {config.RED_MAPA_REAL_PNG.name}, {config.RED_MAPA_PRED_PNG.name}")
 

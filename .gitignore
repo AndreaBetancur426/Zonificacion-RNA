@@ -29,3 +29,7 @@ Thumbs.db
 # --- Temporales de Office ---
 ~$*
 *.tmp
+
+# --- IDE y sidecars de QGIS ---
+.vscode/
+*.aux.xml

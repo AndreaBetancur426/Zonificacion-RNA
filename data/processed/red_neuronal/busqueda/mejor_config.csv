@@ -1,0 +1,2 @@
+arquitectura,dropout,lr,batch,semilla,n_params,epoca_mejor,val_loss,acc_train,acc_val,acc_test,f1_test,brecha
+74x148x74x37,0.3,0.001,50,142,28093,13,0.2296,0.9081,0.8645,0.8882,0.7891,0.0199

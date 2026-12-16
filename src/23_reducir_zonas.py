@@ -195,6 +195,23 @@ def absorber_pequenas(zonif, codigos, etiquetas_super, tabla, Z):
     return nuevo
 
 
+def renumerar_por_area(etiquetas_super, codigos, tabla):
+    """Renumera las superzonas a enteros consecutivos 1..n por área descendente.
+
+    Tras el corte de Ward (+ absorción) los IDs son arbitrarios (huecos del
+    árbol). Se reordenan por extensión: la superzona más extensa queda como 1.
+    En las salidas se muestran como Z1..Zn (leyenda, mapa, QML).
+    """
+    cod2super = {c: int(s) for c, s in zip(codigos, etiquetas_super)}
+    area = (tabla.assign(sup=tabla["codigo"].map(cod2super))
+                 .groupby("sup")["area_pct"].sum()
+                 .sort_values(ascending=False))
+    remap = {int(viejo): i + 1 for i, viejo in enumerate(area.index)}
+    print("Renumeración por área: "
+          + ", ".join(f"{v}->Z{n}" for v, n in remap.items()))
+    return np.array([remap[int(s)] for s in etiquetas_super])
+
+
 def exportar_celdas_csv(salida, plantilla, stack, ley, celda_csv,
                         zonif, tabla):
     """Tabla por CELDA con las variables climáticas y la zonificación asignada.
@@ -236,6 +253,7 @@ def exportar_celdas_csv(salida, plantilla, stack, ley, celda_csv,
         "combinacion_cod": comb_cod,
         "combinacion": [comb_map.get(c, "") for c in comb_cod],
         "superzona": sup,
+        "superzona_nombre": [f"Z{s}" for s in sup],
         "dominante": [dom_map.get(s, "") for s in sup],
     }
     for m in range(12):
@@ -252,6 +270,33 @@ def exportar_celdas_csv(salida, plantilla, stack, ley, celda_csv,
     df.to_csv(celda_xlsx_csv, index=False, sep=";", decimal=",",
               encoding="utf-8-sig")
     return int(validas.sum())
+
+
+def escribir_qml(ruta_qml, entradas):
+    """Escribe un .qml de simbología 'paletted' (mismo formato del paso 20).
+
+    entradas: lista de (valor:int, color_hex:str, etiqueta:str). Se guarda con
+    el mismo nombre base que el raster, así QGIS lo aplica por defecto.
+    """
+    def esc(s):
+        return (str(s).replace("&", "&amp;").replace('"', "&quot;")
+                .replace("<", "&lt;").replace(">", "&gt;"))
+    filas = "\n".join(
+        f'          <paletteEntry value="{v}" color="{c}" '
+        f'label="{esc(lab)}" alpha="255"/>'
+        for v, c, lab in entradas)
+    qml = f'''<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
+<qgis version="3.0" styleCategories="Symbology">
+  <pipe>
+    <rasterrenderer type="paletted" band="1" opacity="1">
+      <colorPalette>
+{filas}
+      </colorPalette>
+    </rasterrenderer>
+  </pipe>
+</qgis>
+'''
+    ruta_qml.write_text(qml, encoding="utf-8")
 
 
 def guardar_resultado(zonif, codigos, etiquetas_super, tabla, plantilla, stack):
@@ -280,6 +325,7 @@ def guardar_resultado(zonif, codigos, etiquetas_super, tabla, plantilla, stack):
         comp = ", ".join(g["combinacion"].tolist())
         filas.append({
             "superzona": int(sup),
+            "nombre": f"Z{int(sup)}",
             "n_combinaciones": len(g),
             "celdas": int(g["celdas"].sum()),
             "area_pct": round(float(g["area_pct"].sum()), 2),
@@ -307,11 +353,16 @@ def guardar_resultado(zonif, codigos, etiquetas_super, tabla, plantilla, stack):
     fronteras = [s - 0.5 for s in supers] + [supers[-1] + 0.5]
     norm = mcolors.BoundaryNorm(fronteras, cmap.N)
     dom = {r.superzona: r.dominante for r in ley.itertuples()}
-    leyenda = [(hexcol[s], f"{s} - {dom.get(s, '')}") for s in supers]
+    leyenda = [(hexcol[s], f"Z{s} - {dom.get(s, '')}") for s in supers]
     mapa_base.dibujar_mapa(
         salida, plantilla, cmap, norm,
         f"Zonificación bioclimática reducida ({len(supers)} superzonas)",
         leyenda, config.REDUCCION_MAPA_PNG)
+
+    # .qml con los MISMOS colores del mapa PNG, junto al raster: QGIS lo aplica
+    # por defecto al cargar la capa (igual que los rásters de los pasos 19/21).
+    entradas = [(s, hexcol[s], f"Z{s} - {dom.get(s, '')}") for s in supers]
+    escribir_qml(out_tif.with_suffix(".qml"), entradas)
 
     return out_tif, ley_csv, ley, celda_csv, n_celdas
 
@@ -352,8 +403,9 @@ def main():
     s_k = silhouette_score(Xz, etiquetas_super)
     guardar_silueta(Z, Xz, k_elegido=k)
     etiquetas_super = absorber_pequenas(zonif, codigos, etiquetas_super, tabla, Z)
+    etiquetas_super = renumerar_por_area(etiquetas_super, codigos, tabla)
     n_final = len(set(int(s) for s in etiquetas_super))
-    print(f"Superzonas tras absorción: {n_final} (de k={k})")
+    print(f"Superzonas tras absorción y renumeración: {n_final} (de k={k})")
     out_tif, ley_csv, ley, celda_csv, n_celdas = guardar_resultado(
         zonif, codigos, etiquetas_super, tabla, plantilla, stack)
 
@@ -363,9 +415,10 @@ def main():
     print(f"Silueta media del corte k={k}: {s_k:.3f}  "
           f"(curva: {config.REDUCCION_SILUETA_PNG.name})")
     for r in ley.itertuples():
-        print(f"  {r.superzona:2d}  {r.area_pct:5.1f}%  dom={r.dominante:14s}"
+        print(f"  Z{r.superzona:<2d} {r.area_pct:5.1f}%  dom={r.dominante:14s}"
               f"  ({r.n_combinaciones} comb.)")
     print(f"Raster:  {out_tif.name}")
+    print(f"Estilo:  {out_tif.with_suffix('.qml').name} (mismos colores del mapa)")
     print(f"Leyenda: {ley_csv.name}")
     print(f"Celdas:  {celda_csv.name} ({n_celdas} filas)")
     print(f"Mapa:    {config.REDUCCION_MAPA_PNG.name}")

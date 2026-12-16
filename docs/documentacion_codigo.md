@@ -62,6 +62,8 @@ Tres grandes bloques:
 | 22 | `22_zonas_estacionales.py` | regiones + municipios DANE + tabla régimen | raster de zonas estacionales (insumo del paso 16) |
 | 23 | `23_reducir_zonas.py` | zonificación (21) + precip/temp/HR mensuales | 10 superzonas por clustering Ward (dendrograma + raster + leyenda + tabla por celda) |
 | 24 | `24_red_neuronal.py` | tabla por celda (23) | clasificador MLP de las superzonas (modelo + métricas + mapa predicho) |
+| 25 | `25_estadisticas_superzonas.py` | tabla por celda (23) | estadísticas por superzona para la Tabla T5 del artículo (CSV) |
+| 26 | `26_busqueda_hiperparametros.py` | tabla por celda (23) | búsqueda de hiperparámetros del MLP (malla × semillas, resumen CSV) |
 
 > **Límite de Colombia:** se usa directamente el shapefile de país del DANE
 > (`data/raw/COLOMBIA/COLOMBIA.shp`), que ya es un único polígono nacional en
@@ -613,6 +615,10 @@ superzona.
   superzonas finales**. k=12 queda dentro de la meseta óptima de la silueta
   (0.347 vs máx. 0.355 en k=10), lo que respalda estadísticamente la elección:
   la silueta orienta, pero el criterio experto desempata dentro de la meseta.
+- **Renumeración a Z1..Zn por área.** Tras la absorción, las superzonas se
+  renumeran a enteros consecutivos ordenados por extensión (la más extensa =
+  Z1) y se muestran con ese nombre en la leyenda CSV (columna `nombre`), la
+  tabla por celda (`superzona_nombre`), el mapa y el `.qml`.
 - **Tabla por celda como producto de análisis.** Además del raster, se exporta
   `zonificacion_reducida_celdas.csv` (~38 000 filas, una por celda de
   Colombia): `lon`, `lat`, `elev` (DEM), precipitación/temperatura/HR anuales,
@@ -628,7 +634,9 @@ Am|VN (~21%) y Aw|VN (~7%), más montaña templada/fría, secos cálidos y zonas
 de confort.
 
 Salidas en `data/processed/zonificacion_reducida/`:
-`zonificacion_reducida.tif`, `zonificacion_reducida_leyenda.csv` (composición
+`zonificacion_reducida.tif`, `zonificacion_reducida.qml` (simbología paletted
+con los **mismos colores tab20 del mapa PNG**: QGIS la aplica por defecto al
+cargar la capa), `zonificacion_reducida_leyenda.csv` (composición
 y combinación dominante por área de cada superzona),
 `zonificacion_reducida_celdas.csv` (+ `_excel.csv`) y el mapa
 `outputs/zonificacion_reducida.png`.
@@ -651,11 +659,50 @@ sea terreno no visto (un split aleatorio inflaría las métricas por
 autocorrelación espacial); z-score ajustado solo con train; MLP 37→128→64→10
 con dropout y pesos por clase (desbalance); Adam con early stopping.
 
-**Resultado (test espacial):** accuracy 0.895, F1 macro 0.808. Salidas en
-`data/processed/red_neuronal/`: `modelo_mlp.pt` + `scaler.pkl` + `clases.csv`
-(permiten aplicar el modelo a otros datos sin reentrenar), `metricas.csv`,
-`confusion.csv/.png`, `prediccion.tif`, y los mapas comparativos
-`outputs/red_mapa_real.png` y `red_mapa_predicho.png`.
+**Configuración final (búsqueda del paso 26):** MLP 37→148→74→37→10
+(19.805 parámetros), dropout 0.1, batch 50, Adam lr=1e-3, SEED=2370.
+
+**Resultado (test espacial):** accuracy 0.903, F1 macro 0.807; accuracy en
+train 0.933 (brecha 0.029); mejor val loss 0.242 en la época 13, con ascenso
+posterior interceptado por el early stopping en la época 23 (curva
+`perdida.png`). Salidas en `data/processed/red_neuronal/`:
+`modelo_mlp.pt` + `scaler.pkl` + `clases.csv` (permiten aplicar el modelo a
+otros datos sin reentrenar), `metricas.csv`, `confusion.csv/.png`,
+`perdida.png` (diagnóstico de sobreajuste), `prediccion.tif`, y los mapas
+comparativos `outputs/red_mapa_real.png` y `red_mapa_predicho.png`.
+
+---
+
+## 25 — `25_estadisticas_superzonas.py`
+
+**Qué hace:** resume la tabla por celda del paso 23 en una tabla por superzona
+con las columnas de la **Tabla T5** de Resultados del artículo: combinación
+dominante, nº de combinaciones, celdas, área %, elevación (mediana, mínimo y
+máximo) y medias de precipitación, temperatura y humedad anuales.
+
+Salidas: `data/processed/zonificacion_reducida/superzonas_estadisticas.csv`
+(+ `_excel.csv` con separador `;` y coma decimal).
+
+---
+
+## 26 — `26_busqueda_hiperparametros.py`
+
+**Qué hace:** búsqueda sistemática de hiperparámetros del MLP (paso 24).
+Recorre una malla editable (arquitectura, dropout, LR, batch) y entrena cada
+configuración con **varias semillas** (3 por defecto). *Decisión clave:* la
+variación entre corridas de una misma configuración es comparable a la
+diferencia entre configuraciones (la inicialización y el ruido de la curva de
+validación mueven el test ~±2 puntos), así que comparar corridas sueltas sería
+comparar ruido; por eso el resumen es media±std por configuración.
+
+**Reglas para una comparación justa:** el split espacial es fijo (todas las
+configs comparten train/val/test) y la selección se hace por **val loss
+medio**, nunca por test (el test solo se reporta). Guarda la mejor corrida
+individual completa (pesos + hiperparámetros).
+
+Salidas en `data/processed/red_neuronal/busqueda/`: `corridas.csv` (todas las
+corridas), `resumen.csv` (media±std ordenado por val), `mejor_modelo.pt` y
+`mejor_config.csv`.
 
 ---
 

@@ -1,11 +1,11 @@
 indice,superzona,dominante
-0,1,Csb | CSP
-1,4,BSh | VN
-2,5,Aw | ZC
-3,6,Cfb | GI
-4,7,Csb | GI
-5,8,Af | ZC
-6,9,Aw | VN
-7,10,Am | VN
-8,11,Af | VN
-9,12,Af | ACD
+0,1,Af | VN
+1,2,Am | VN
+2,3,Aw | VN
+3,4,Af | ACD
+4,5,Cfb | GI
+5,6,Af | ZC
+6,7,Csb | CSP
+7,8,Csb | GI
+8,9,BSh | VN
+9,10,Aw | ZC
